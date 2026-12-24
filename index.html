@@ -1,0 +1,1833 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Наш 3D Тамагочи 🐾</title>
+  <style>
+    :root {
+      --bg: #fff6fa;
+      --card: rgba(255, 255, 255, 0.88);
+      --ink: #4a3552;
+      --muted: #8c7694;
+      --pink: #ff7eb6;
+      --peach: #ffb085;
+      --yellow: #ffd166;
+      --blue: #67c3ff;
+      --mint: #6ee7b7;
+      --shadow: 0 12px 32px rgba(120, 70, 130, 0.16);
+      --radius: 22px;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; overflow: hidden;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(160deg, #fff0f6 0%, #f3f0ff 50%, #e8f7ff 100%);
+      color: var(--ink);
+      user-select: none;
+    }
+    #app {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      height: 100vh; width: 100vw;
+    }
+    @media (max-width: 820px) {
+      #app {
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr auto;
+      }
+    }
+
+    /* === 3D СЦЕНА === */
+    #viewport {
+      position: relative;
+      width: 100%; height: 100%;
+      overflow: hidden;
+    }
+    #scene-canvas {
+      width: 100%; height: 100%; display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+    #scene-canvas:active { cursor: grabbing; }
+
+    /* Верхняя плашка на сцене */
+    .hud-top {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .badge {
+      pointer-events: auto;
+      background: var(--card);
+      backdrop-filter: blur(10px);
+      padding: 8px 14px;
+      border-radius: 999px;
+      box-shadow: var(--shadow);
+      font-size: 14px; font-weight: 700;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .badge.xp {
+      flex-direction: column; align-items: flex-start; gap: 4px;
+      padding: 6px 14px; min-width: 130px;
+    }
+    .xp-row { display: flex; justify-content: space-between; width: 100%; font-size: 12px; }
+    .xp-track {
+      width: 100%; height: 6px; background: #f0e6f5; border-radius: 999px; overflow: hidden;
+    }
+    .xp-fill {
+      height: 100%; width: 0%; border-radius: inherit;
+      background: linear-gradient(90deg, #ff7eb6, #b388ff);
+      transition: width 0.35s ease;
+    }
+
+    /* Реплика питомца */
+    #speech {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: #fff;
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 18px;
+      font-size: 14px; font-weight: 700;
+      box-shadow: 0 8px 20px rgba(90, 50, 100, 0.18);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      white-space: nowrap;
+      z-index: 8;
+    }
+    #speech.show { opacity: 1; }
+    #speech::after {
+      content: "";
+      position: absolute; left: 50%; bottom: -6px;
+      width: 12px; height: 12px; background: #fff;
+      transform: translateX(-50%) rotate(45deg);
+      border-radius: 2px;
+    }
+
+    /* Тосты / уведомления */
+    #toast-area {
+      position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 8px; align-items: center;
+      pointer-events: none; z-index: 20;
+    }
+    .toast {
+      background: rgba(74, 53, 82, 0.9);
+      color: #fff;
+      padding: 9px 16px; border-radius: 999px;
+      font-size: 14px; font-weight: 600;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+      animation: toastIn 0.25s ease, toastOut 0.3s ease 2.2s forwards;
+    }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes toastOut { to { opacity: 0; transform: translateY(-8px); } }
+
+    /* Мини-игра HUD */
+    #minigame-hud {
+      position: absolute; top: 74px; left: 50%; transform: translateX(-50%);
+      background: var(--card); backdrop-filter: blur(8px);
+      padding: 10px 18px; border-radius: 999px;
+      box-shadow: var(--shadow);
+      font-weight: 800; font-size: 15px;
+      display: none; align-items: center; gap: 14px; z-index: 15;
+    }
+    #minigame-hud.active { display: flex; }
+
+    /* Кнопки в углу сцены */
+    .hud-actions {
+      position: absolute; right: 12px; bottom: 12px;
+      display: flex; gap: 8px; z-index: 10;
+    }
+    .icon-btn {
+      width: 44px; height: 44px; border-radius: 50%;
+      border: 0; background: var(--card); backdrop-filter: blur(8px);
+      box-shadow: var(--shadow); cursor: pointer;
+      font-size: 20px; display: grid; place-items: center;
+      transition: transform 0.12s ease;
+    }
+    .icon-btn:active { transform: scale(0.92); }
+
+    /* === ПРАВАЯ / НИЖНЯЯ ПАНЕЛЬ === */
+    #panel {
+      background: rgba(255, 255, 255, 0.82);
+      backdrop-filter: blur(14px);
+      border-left: 1px solid rgba(255,255,255,0.9);
+      padding: 16px;
+      display: flex; flex-direction: column; gap: 12px;
+      overflow-y: auto;
+      z-index: 12;
+    }
+    @media (max-width: 820px) {
+      #panel {
+        border-left: 0;
+        border-top: 1px solid rgba(255,255,255,0.9);
+        max-height: 46vh;
+        padding: 12px 14px;
+      }
+    }
+
+    .panel-title {
+      display: flex; justify-content: space-between; align-items: center;
+      font-weight: 800; font-size: 16px;
+    }
+    .subtitle { font-size: 12px; color: var(--muted); font-weight: 500; }
+
+    .stats-list { display: grid; gap: 10px; }
+    .stat {
+      display: grid; gap: 4px;
+    }
+    .stat-head {
+      display: flex; justify-content: space-between; font-size: 13px; font-weight: 700;
+    }
+    .bar {
+      height: 12px; background: #efe7f4; border-radius: 999px; overflow: hidden;
+    }
+    .bar > i {
+      display: block; height: 100%; width: 80%;
+      border-radius: inherit;
+      transition: width 0.35s ease;
+    }
+    #bar-hunger { background: linear-gradient(90deg, #ff9ecb, #ff6fa8); }
+    #bar-happiness { background: linear-gradient(90deg, #ffd36e, #ffb020); }
+    #bar-energy { background: linear-gradient(90deg, #8fd3ff, #4aa8ff); }
+    #bar-cleanliness { background: linear-gradient(90deg, #7ef0c8, #3dd6a3); }
+
+    .actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .action-btn {
+      border: 0; border-radius: 16px;
+      padding: 12px 10px;
+      font-size: 14px; font-weight: 800;
+      cursor: pointer; color: var(--ink);
+      background: #f6f0ff;
+      box-shadow: 0 4px 12px rgba(110, 70, 140, 0.08);
+      transition: transform 0.1s ease, filter 0.1s ease, opacity 0.2s;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .action-btn:hover { filter: brightness(0.97); }
+    .action-btn:active { transform: scale(0.96); }
+    .action-btn:disabled { opacity: 0.5; cursor: default; }
+    .action-btn.primary {
+      background: linear-gradient(135deg, #ff8cc0, #ff6fa8);
+      color: #fff;
+      grid-column: span 2;
+    }
+    .action-btn.mini {
+      background: linear-gradient(135deg, #ffe082, #ffb74d);
+      color: #5a3800;
+      grid-column: span 2;
+    }
+    .action-btn.sleep-active {
+      background: linear-gradient(135deg, #9fa8da, #7986cb);
+      color: #fff;
+    }
+
+    .footer-row {
+      display: flex; gap: 8px; margin-top: auto;
+    }
+    .small-btn {
+      flex: 1; border: 0; border-radius: 12px; padding: 9px;
+      background: #f3eef8; color: var(--muted); font-weight: 700;
+      font-size: 12px; cursor: pointer;
+    }
+    .small-btn:active { transform: scale(0.97); }
+
+    /* === МОДАЛКИ === */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 100;
+      background: rgba(60, 35, 75, 0.42);
+      backdrop-filter: blur(6px);
+      display: none; place-items: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      width: min(92vw, 440px);
+      max-height: 86vh; overflow-y: auto;
+      background: #fff; border-radius: 26px;
+      padding: 22px; box-shadow: 0 24px 60px rgba(50, 20, 70, 0.28);
+    }
+    .modal h2 { margin: 0 0 10px; font-size: 20px; }
+    .modal p { margin: 8px 0; font-size: 14px; line-height: 1.5; color: #5b4964; }
+    .modal input[type="text"] {
+      width: 100%; padding: 12px 14px; border-radius: 14px;
+      border: 2px solid #ecdff5; font-size: 15px; outline: none;
+      margin: 8px 0 14px; color: var(--ink);
+    }
+    .modal input[type="text"]:focus { border-color: var(--pink); }
+    .modal-btn {
+      width: 100%; border: 0; border-radius: 16px; padding: 13px;
+      font-weight: 800; font-size: 15px; cursor: pointer;
+      background: linear-gradient(135deg, #ff8cc0, #ff6fa8);
+      color: #fff; margin-top: 8px;
+    }
+    .modal-btn.secondary {
+      background: #f3eef8; color: var(--ink);
+    }
+
+    /* Экран выбора питомца */
+    #start-screen {
+      position: fixed; inset: 0; z-index: 200;
+      background: linear-gradient(160deg, #ffe9f4 0%, #eef0ff 55%, #e4f7ff 100%);
+      display: grid; place-items: center; padding: 16px;
+      overflow-y: auto;
+    }
+    #start-screen.hidden { display: none; }
+    .start-card {
+      width: min(94vw, 520px);
+      background: rgba(255,255,255,0.92);
+      border-radius: 30px; padding: 24px;
+      box-shadow: 0 20px 55px rgba(120, 70, 140, 0.2);
+      text-align: center;
+    }
+    .start-card h1 { margin: 0 0 6px; font-size: 24px; }
+    .start-card p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+    .species-row {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px;
+    }
+    .species-card {
+      border: 2.5px solid #efe5f6; border-radius: 20px;
+      padding: 16px 10px; cursor: pointer; background: #fff;
+      transition: all 0.18s ease;
+    }
+    .species-card.selected {
+      border-color: var(--pink);
+      background: #fff5fa;
+      transform: translateY(-2px);
+      box-shadow: 0 10px 24px rgba(255, 126, 182, 0.24);
+    }
+    .species-emoji { font-size: 52px; line-height: 1; margin-bottom: 8px; }
+    .species-name { font-weight: 800; font-size: 16px; }
+    .species-desc { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+    .field-label {
+      text-align: left; font-size: 13px; font-weight: 700; color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .start-fields { display: grid; gap: 10px; text-align: left; margin-bottom: 14px; }
+    .start-fields input {
+      width: 100%; padding: 12px 14px; border-radius: 14px;
+      border: 2px solid #ecdff5; font-size: 15px; outline: none;
+    }
+    .start-fields input:focus { border-color: var(--pink); }
+
+    /* Магазин */
+    .shop-grid { display: grid; gap: 8px; margin: 12px 0; }
+    .shop-item {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 10px 12px; border-radius: 14px; background: #faf6fd;
+    }
+    .shop-info { text-align: left; }
+    .shop-title { font-weight: 800; font-size: 14px; }
+    .shop-desc { font-size: 12px; color: var(--muted); }
+    .buy-btn {
+      border: 0; border-radius: 12px; padding: 8px 12px;
+      background: var(--pink); color: #fff; font-weight: 800;
+      cursor: pointer; font-size: 13px; white-space: nowrap;
+    }
+    .buy-btn:disabled { opacity: 0.45; cursor: default; }
+  </style>
+</head>
+<body>
+
+<!-- ЭКРАН СТАРТА / ВЫБОРА -->
+<div id="start-screen">
+  <div class="start-card">
+    <h1>Твой 3D питомец 🐾</h1>
+    <p>Выбери, кто будет жить с тобой</p>
+
+    <div class="species-row">
+      <div class="species-card selected" data-species="cat">
+        <div class="species-emoji">🐱</div>
+        <div class="species-name">Кошечка</div>
+        <div class="species-desc">Мурчащая и ласковая</div>
+      </div>
+      <div class="species-card" data-species="fox">
+        <div class="species-emoji">🦊</div>
+        <div class="species-name">Лисёнок</div>
+        <div class="species-desc">Хитрый и игривый</div>
+      </div>
+    </div>
+
+    <div class="start-fields">
+      <div>
+        <div class="field-label">Как зовут питомца?</div>
+        <input id="input-pet-name" type="text" maxlength="18" placeholder="Например: Мурзик" value="Мурзик" />
+      </div>
+      <div>
+        <div class="field-label">Как зовут хозяйку? (для приветствий)</div>
+        <input id="input-owner-name" type="text" maxlength="20" placeholder="Твоё имя" value="Любимая" />
+      </div>
+    </div>
+
+    <button class="modal-btn" id="btn-start">Начать заботу 💕</button>
+  </div>
+</div>
+
+<!-- ОСНОВНОЙ ИНТЕРФЕЙС -->
+<div id="app">
+  <div id="viewport">
+    <canvas id="scene-canvas"></canvas>
+
+    <div class="hud-top">
+      <div class="badge" id="badge-pet">🐱 Мурзик</div>
+      <div class="badge xp">
+        <div class="xp-row"><span id="lvl-text">Ур. 1</span><span id="xp-text">0/100</span></div>
+        <div class="xp-track"><div class="xp-fill" id="xp-fill"></div></div>
+      </div>
+      <div class="badge" id="badge-coins">🪙 <span id="coins-text">10</span></div>
+      <div class="badge" id="badge-days">💕 <span id="days-text">1 день</span></div>
+    </div>
+
+    <div id="speech">Мурр~</div>
+    <div id="toast-area"></div>
+
+    <div id="minigame-hud">
+      <span>🎯 Мячик: <b id="mg-score">0</b></span>
+      <span>⏱ <b id="mg-time">15</b>с</span>
+    </div>
+
+    <div class="hud-actions">
+      <button class="icon-btn" id="btn-letter" title="Письмо">💌</button>
+      <button class="icon-btn" id="btn-sound" title="Звук">🔊</button>
+      <button class="icon-btn" id="btn-shop" title="Магазин">🛍️</button>
+    </div>
+  </div>
+
+  <aside id="panel">
+    <div class="panel-title">
+      <span>Состояние</span>
+      <span class="subtitle" id="status-mood">Отлично!</span>
+    </div>
+
+    <div class="stats-list">
+      <div class="stat">
+        <div class="stat-head"><span>🍎 Сытость</span><span id="val-hunger">80%</span></div>
+        <div class="bar"><i id="bar-hunger"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-head"><span>🎾 Настроение</span><span id="val-happiness">80%</span></div>
+        <div class="bar"><i id="bar-happiness"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-head"><span>⚡ Энергия</span><span id="val-energy">80%</span></div>
+        <div class="bar"><i id="bar-energy"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-head"><span>🧼 Чистота</span><span id="val-cleanliness">80%</span></div>
+        <div class="bar"><i id="bar-cleanliness"></i></div>
+      </div>
+    </div>
+
+    <div class="actions-grid">
+      <button class="action-btn primary" id="btn-feed">🍎 Покормить</button>
+      <button class="action-btn" id="btn-play">🎾 Поиграть</button>
+      <button class="action-btn" id="btn-sleep">😴 Спать</button>
+      <button class="action-btn" id="btn-wash">🧼 Помыть</button>
+      <button class="action-btn mini" id="btn-minigame">🎯 Поймай мячик</button>
+    </div>
+
+    <div class="footer-row">
+      <button class="small-btn" id="btn-switch">Сменить питомца</button>
+      <button class="small-btn" id="btn-reset">Сбросить</button>
+    </div>
+  </aside>
+</div>
+
+<!-- МОДАЛКА: МАГАЗИН -->
+<div class="modal-backdrop" id="modal-shop">
+  <div class="modal">
+    <h2>🛍️ Магазин</h2>
+    <p>Монетки капают за заботу и мини-игру. Угощения и аксессуары остаются с тобой.</p>
+    <div class="shop-grid" id="shop-list"></div>
+    <button class="modal-btn secondary" onclick="closeModal('modal-shop')">Закрыть</button>
+  </div>
+</div>
+
+<!-- МОДАЛКА: ПИСЬМО -->
+<div class="modal-backdrop" id="modal-letter">
+  <div class="modal">
+    <h2>💌 Письмо для тебя</h2>
+    <div id="letter-content"></div>
+    <button class="modal-btn" onclick="closeModal('modal-letter')">Обнимаю 🤗</button>
+  </div>
+</div>
+
+<!-- ПОДКЛЮЧЕНИЕ ЛОКАЛЬНЫХ THREE.JS -->
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+
+<script>
+/* ============================================================
+   НАСТРОЙКА ПОДАРКА (можешь менять текст здесь)
+   ============================================================ */
+const PERSONAL = {
+  defaultOwner: "Любимая",
+  letterTitle: "Привет, солнышко! 💕",
+  letterText:
+    "Этот маленький питомец теперь живёт у тебя. " +
+    "Корми его, играй с ним, укладывай спать и не давай грустить. " +
+    "Я сделал его, чтобы он напоминал тебе обо мне каждый день. " +
+    "Спасибо, что ты рядом. Люблю тебя! ❤️",
+  idlePhrases: [
+    "Мурр~", "Я рядом!", "Как твой день?", "Поиграем?", "Обнимашки? 🥰",
+    "Ты самая лучшая!", "Я скучал(а)!"
+  ],
+  hungryPhrases: ["Хочу кушать... 🍎", "Мур-мур, где еда?", "Урчи-урчи..."],
+  sadPhrases: ["Мне грустно 😢", "Поиграй со мной...", "Не забывай меня..."],
+  tiredPhrases: ["Я устал(а)... 😴", "Глазки слипаются...", "Пора спать..."],
+  dirtyPhrases: ["Пора помыться 🧼", "Я чуть-чуть грязный(ая)...", "Пи-пи, мыло!"],
+  happyPhrases: ["Как хорошо! ✨", "Я счастлив(ая)!", "Ты лучшая! 💖"]
+};
+
+/* ============================================================
+   СОСТОЯНИЕ И ХРАНИЛИЩЕ
+   ============================================================ */
+const STORAGE_KEY = "tamagotchi-v2";
+const MAX_OFFLINE_SEC = 7 * 24 * 3600; // 7 дней
+
+function defaultState(species = "cat", petName = "Мурзик", ownerName = PERSONAL.defaultOwner) {
+  return {
+    version: 2,
+    pet: {
+      species,
+      name: petName || (species === "fox" ? "Лисёнок" : "Мурзик"),
+      personality: ["affectionate", "playful", "sleepy", "gluttonous"][Math.floor(Math.random() * 4)],
+      level: 1,
+      xp: 0,
+      scale: 1.0
+    },
+    stats: {
+      hunger: 80,
+      happiness: 80,
+      energy: 80,
+      cleanliness: 85,
+      sick: false,
+      sleeping: false
+    },
+    meta: {
+      coins: 15,
+      inventory: { fish: 1, milk: 1 },
+      accessories: { bow: false, hat: false, scarf: false },
+      equipped: []
+    },
+    progress: {
+      firstStart: Date.now(),
+      daysTogether: 1
+    },
+    settings: {
+      sound: true,
+      ownerName: ownerName || PERSONAL.defaultOwner
+    },
+    lastUpdate: Date.now()
+  };
+}
+
+let state = null;
+let scene, camera, renderer, clock;
+let petGroup, visualRoot, mixer, currentAction, currentClipName = "";
+let fallbackPet = null;
+let modelReady = false;
+let activeModelSpecies = null;
+let clipMap = {};
+
+// Кастомное орбитальное управление камерой (не зависит от версии OrbitControls)
+const camOrbit = {
+  theta: 0.35,
+  phi: 1.12,
+  radius: 4.6,
+  target: new THREE.Vector3(0, 0.75, 0),
+  dragging: false,
+  pointerMoved: false,
+  lastX: 0, lastY: 0, downX: 0, downY: 0
+};
+
+// Мини-игра
+const minigame = {
+  active: false,
+  score: 0,
+  timeLeft: 15,
+  timerId: null,
+  ball: null,
+  vel: new THREE.Vector3(),
+  light: null
+};
+
+// Частицы
+const particles = [];
+
+// Звук (синтез через Web Audio, чтобы не требовались mp3)
+let audioCtx = null;
+function playTone(freq, duration = 0.12, type = "sine", gainVal = 0.08) {
+  if (!state?.settings?.sound) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch (e) {}
+}
+function sfx(kind) {
+  if (kind === "purr") { playTone(210, 0.14, "sine", 0.06); setTimeout(() => playTone(180, 0.12, "sine", 0.05), 80); }
+  if (kind === "eat") { playTone(340, 0.08, "triangle", 0.07); setTimeout(() => playTone(260, 0.09, "triangle", 0.06), 90); }
+  if (kind === "splash") { playTone(520, 0.12, "sine", 0.06); setTimeout(() => playTone(660, 0.12, "sine", 0.05), 70); }
+  if (kind === "level") { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.16, "triangle", 0.07), i * 90)); }
+  if (kind === "click") { playTone(440, 0.07, "sine", 0.05); }
+}
+
+function clamp(v, a = 0, b = 100) { return Math.max(a, Math.min(b, v)); }
+
+function saveState() {
+  if (!state) return;
+  state.lastUpdate = Date.now();
+  state.progress.daysTogether = Math.max(
+    1,
+    Math.floor((Date.now() - state.progress.firstStart) / 86400000) + 1
+  );
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.stats || !parsed.pet) return null;
+    return parsed;
+  } catch (e) { return null; }
+}
+
+function applyDecay(s, elapsedSec) {
+  const dt = Math.min(Math.max(0, elapsedSec), MAX_OFFLINE_SEC);
+  if (dt <= 0) return;
+
+  const st = s.stats;
+  const personality = s.pet.personality;
+  const hungerRate = personality === "gluttonous" ? 0.022 : 0.015;
+  const happyRate = personality === "playful" ? 0.015 : 0.011;
+  const energyRate = personality === "sleepy" ? 0.010 : 0.007;
+  const cleanRate = 0.008;
+
+  if (st.sleeping) {
+    st.energy = clamp(st.energy + 0.045 * dt);
+    st.hunger = clamp(st.hunger - (hungerRate * 0.5) * dt);
+    st.happiness = clamp(st.happiness - (happyRate * 0.3) * dt);
+    st.cleanliness = clamp(st.cleanliness - (cleanRate * 0.3) * dt);
+    if (st.energy >= 99) st.sleeping = false;
+  } else {
+    st.hunger = clamp(st.hunger - hungerRate * dt);
+    st.happiness = clamp(st.happiness - happyRate * dt);
+    st.energy = clamp(st.energy - energyRate * dt);
+    st.cleanliness = clamp(st.cleanliness - cleanRate * dt);
+  }
+
+  if (st.hunger < 15) st.happiness = clamp(st.happiness - 0.008 * dt);
+  if (st.cleanliness < 12) st.sick = true;
+  if (st.sick) {
+    st.happiness = clamp(st.happiness - 0.012 * dt);
+    st.energy = clamp(st.energy - 0.006 * dt);
+  }
+}
+
+/* ============================================================
+   UI
+   ============================================================ */
+function showToast(text) {
+  const area = document.getElementById("toast-area");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = text;
+  area.appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+let speechTimer = null;
+function showSpeech(text, duration = 2200) {
+  const bubble = document.getElementById("speech");
+  bubble.textContent = text;
+  bubble.classList.add("show");
+  clearTimeout(speechTimer);
+  speechTimer = setTimeout(() => bubble.classList.remove("show"), duration);
+}
+
+function randomFrom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
+function updateUI() {
+  if (!state) return;
+  const s = state.stats;
+  const p = state.pet;
+
+  document.getElementById("badge-pet").textContent =
+    (p.species === "fox" ? "🦊 " : "🐱 ") + p.name;
+
+  const xpNeed = p.level * 100;
+  document.getElementById("lvl-text").textContent = "Ур. " + p.level;
+  document.getElementById("xp-text").textContent = `${p.xp}/${xpNeed}`;
+  document.getElementById("xp-fill").style.width = clamp((p.xp / xpNeed) * 100) + "%";
+
+  document.getElementById("coins-text").textContent = state.meta.coins;
+  document.getElementById("days-text").textContent =
+    state.progress.daysTogether + " " + pluralDays(state.progress.daysTogether);
+
+  setBar("hunger", s.hunger);
+  setBar("happiness", s.happiness);
+  setBar("energy", s.energy);
+  setBar("cleanliness", s.cleanliness);
+
+  const sleepBtn = document.getElementById("btn-sleep");
+  sleepBtn.textContent = s.sleeping ? "☀️ Проснуться" : "😴 Спать";
+  sleepBtn.classList.toggle("sleep-active", s.sleeping);
+
+  let moodText = "Отлично!";
+  if (s.sleeping) moodText = "Спит 😴";
+  else if (s.sick) moodText = "Болеет 🤒";
+  else if (s.hunger < 25) moodText = "Голодный 😿";
+  else if (s.happiness < 25) moodText = "Грустит 😢";
+  else if (s.energy < 20) moodText = "Устал 🥱";
+  else if (s.cleanliness < 25) moodText = "Грязный 🫧";
+  document.getElementById("status-mood").textContent = moodText;
+}
+
+function setBar(name, value) {
+  const v = Math.round(clamp(value));
+  document.getElementById(`val-${name}`).textContent = v + "%";
+  document.getElementById(`bar-${name}`).style.width = v + "%";
+}
+
+function pluralDays(n) {
+  const mod10 = n % 10, mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return "день";
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "дня";
+  return "дней";
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove("open");
+}
+
+/* ============================================================
+   THREE.JS СЦЕНА
+   ============================================================ */
+function initScene() {
+  const canvas = document.getElementById("scene-canvas");
+  const viewport = document.getElementById("viewport");
+
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  if ("outputColorSpace" in renderer && THREE.SRGBColorSpace) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+  } else if ("outputEncoding" in renderer && THREE.sRGBEncoding) {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+  }
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xfdf2f8);
+  scene.fog = new THREE.Fog(0xfdf2f8, 9, 18);
+
+  camera = new THREE.PerspectiveCamera(42, 1, 0.1, 50);
+  clock = new THREE.Clock();
+
+  // Свет
+  const hemi = new THREE.HemisphereLight(0xfff5fb, 0xc9b8ff, 0.85);
+  scene.add(hemi);
+
+  const dir = new THREE.DirectionalLight(0xfff1e0, 0.95);
+  dir.position.set(3.5, 6, 4);
+  dir.castShadow = true;
+  dir.shadow.mapSize.set(1024, 1024);
+  dir.shadow.camera.near = 0.5;
+  dir.shadow.camera.far = 15;
+  dir.shadow.camera.left = -5;
+  dir.shadow.camera.right = 5;
+  dir.shadow.camera.top = 5;
+  dir.shadow.camera.bottom = -5;
+  scene.add(dir);
+
+  const fill = new THREE.PointLight(0xff9ecb, 0.45, 12);
+  fill.position.set(-2.5, 2.5, 2.5);
+  scene.add(fill);
+
+  // Пол — уютная полянка
+  const floorGeo = new THREE.CylinderGeometry(4.6, 4.8, 0.35, 48);
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0xc8f0d8, roughness: 0.92 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.position.y = -0.18;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // Коврик / подушка
+  const rugGeo = new THREE.CylinderGeometry(1.35, 1.35, 0.04, 32);
+  const rugMat = new THREE.MeshStandardMaterial({ color: 0xffe0ee, roughness: 0.95 });
+  const rug = new THREE.Mesh(rugGeo, rugMat);
+  rug.position.y = 0.01;
+  rug.receiveShadow = true;
+  scene.add(rug);
+
+  // Миска
+  const bowlOuter = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.2, 0.14, 20),
+    new THREE.MeshStandardMaterial({ color: 0x9fb8ff, roughness: 0.4 })
+  );
+  bowlOuter.position.set(1.15, 0.07, 0.65);
+  bowlOuter.castShadow = true;
+  scene.add(bowlOuter);
+  const bowlInner = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.16, 0.12, 20),
+    new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.6 })
+  );
+  bowlInner.position.set(1.15, 0.08, 0.65);
+  scene.add(bowlInner);
+
+  // Подушка для сна
+  const pillow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.42, 16, 12),
+    new THREE.MeshStandardMaterial({ color: 0xd7c8ff, roughness: 0.9 })
+  );
+  pillow.scale.set(1.3, 0.38, 1.0);
+  pillow.position.set(-1.35, 0.14, -0.55);
+  pillow.castShadow = true;
+  pillow.receiveShadow = true;
+  scene.add(pillow);
+
+  // Декоративные деревца/кустики на фоне
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0xb3e5c4, roughness: 0.9 });
+  const bushPositions = [[-3.2, 0.4, -2.5], [3.1, 0.45, -2.3], [-2.6, 0.3, 2.2], [2.8, 0.35, 2.4]];
+  bushPositions.forEach(([x, y, z], idx) => {
+    const b = new THREE.Mesh(new THREE.DodecahedronGeometry(0.45 + (idx % 2) * 0.14, 1), bushMat);
+    b.position.set(x, y, z);
+    b.castShadow = true;
+    scene.add(b);
+  });
+
+  // Группа питомца
+  petGroup = new THREE.Group();
+  scene.add(petGroup);
+
+  updateCamera();
+  bindPointerControls(canvas);
+  window.addEventListener("resize", onResize);
+  onResize();
+  applyTimeOfDay();
+  animate();
+}
+
+function onResize() {
+  const viewport = document.getElementById("viewport");
+  const w = viewport.clientWidth || window.innerWidth;
+  const h = viewport.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / Math.max(h, 1);
+  camera.updateProjectionMatrix();
+}
+
+function updateCamera() {
+  camOrbit.phi = clamp(camOrbit.phi, 0.65, 1.42);
+  camOrbit.radius = clamp(camOrbit.radius, 2.8, 7.2);
+  const sinPhi = Math.sin(camOrbit.phi);
+  camera.position.set(
+    camOrbit.target.x + camOrbit.radius * sinPhi * Math.sin(camOrbit.theta),
+    camOrbit.target.y + camOrbit.radius * Math.cos(camOrbit.phi),
+    camOrbit.target.z + camOrbit.radius * sinPhi * Math.cos(camOrbit.theta)
+  );
+  camera.lookAt(camOrbit.target);
+}
+
+function bindPointerControls(canvas) {
+  let pinchDist = 0;
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (minigame.active && e.button === 0) {
+      // В мини-игре клик обрабатываем отдельно, но не ломаем вращение
+    }
+    camOrbit.dragging = true;
+    camOrbit.pointerMoved = false;
+    camOrbit.lastX = camOrbit.downX = e.clientX;
+    camOrbit.lastY = camOrbit.downY = e.clientY;
+    canvas.setPointerCapture(e.pointerId);
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!camOrbit.dragging) return;
+    const dx = e.clientX - camOrbit.lastX;
+    const dy = e.clientY - camOrbit.lastY;
+    camOrbit.lastX = e.clientX;
+    camOrbit.lastY = e.clientY;
+    if (Math.hypot(e.clientX - camOrbit.downX, e.clientY - camOrbit.downY) > 6) {
+      camOrbit.pointerMoved = true;
+    }
+    camOrbit.theta -= dx * 0.0075;
+    camOrbit.phi -= dy * 0.006;
+    updateCamera();
+  });
+
+  canvas.addEventListener("pointerup", (e) => {
+    const wasClick = camOrbit.dragging && !camOrbit.pointerMoved;
+    camOrbit.dragging = false;
+    if (wasClick) handleSceneClick(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener("pointercancel", () => { camOrbit.dragging = false; });
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    camOrbit.radius += e.deltaY * 0.0025;
+    updateCamera();
+  }, { passive: false });
+
+  canvas.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      if (pinchDist > 0) {
+        camOrbit.radius += (pinchDist - dist) * 0.012;
+        updateCamera();
+      }
+      pinchDist = dist;
+    }
+  }, { passive: true });
+
+  canvas.addEventListener("touchend", () => { pinchDist = 0; });
+}
+
+function applyTimeOfDay() {
+  const hour = new Date().getHours();
+  let bg, dirInt, fillColor;
+  if (hour >= 6 && hour < 12) {
+    bg = 0xfff3e6; dirInt = 0.95; fillColor = 0xffc999;
+  } else if (hour >= 12 && hour < 18) {
+    bg = 0xfdf2f8; dirInt = 1.0; fillColor = 0xff9ecb;
+  } else if (hour >= 18 && hour < 22) {
+    bg = 0xf3e4ff; dirInt = 0.78; fillColor = 0xd69cff;
+  } else {
+    bg = 0x2c2440; dirInt = 0.45; fillColor = 0x8f7cff;
+  }
+  if (scene) {
+    scene.background = new THREE.Color(bg);
+    if (scene.fog) scene.fog.color.setHex(bg);
+  }
+}
+
+/* ============================================================
+   ЗАГРУЗКА ПИТОМЦА (GLB + FALLBACK)
+   ============================================================ */
+function loadPetModel(species) {
+  if (!petGroup) return;
+  if (activeModelSpecies === species && modelReady) return;
+  activeModelSpecies = species;
+  modelReady = false;
+
+  // Очищаем старую модель
+  while (petGroup.children.length) {
+    petGroup.remove(petGroup.children[0]);
+  }
+  if (mixer) { mixer.stopAllAction(); mixer = null; }
+  visualRoot = null;
+  fallbackPet = null;
+
+  const candidates = species === "fox"
+    ? ["assets/models/animal_fox.glb", "assets/animal_fox.glb"]
+    : ["assets/models/animal_cat.glb", "assets/animal_cat.glb"];
+
+  const loader = (THREE.GLTFLoader) ? new THREE.GLTFLoader() : null;
+
+  if (!loader) {
+    buildProceduralPet(species);
+    return;
+  }
+
+  tryLoadCandidate(loader, candidates, 0, species);
+}
+
+function tryLoadCandidate(loader, list, idx, species) {
+  if (idx >= list.length) {
+    console.warn("GLB не найден, включена процедурная 3D-модель:", species);
+    buildProceduralPet(species);
+    return;
+  }
+  loader.load(
+    list[idx],
+    (gltf) => {
+      const root = gltf.scene;
+      root.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = true;
+          o.receiveShadow = true;
+        }
+      });
+
+      // Нормализация размера и установка на пол
+      const box = new THREE.Box3().setFromObject(root);
+      const size = box.getSize(new THREE.Vector3());
+      const targetHeight = 1.15;
+      const scale = targetHeight / Math.max(size.y || 1, 0.01);
+      root.scale.setScalar(scale);
+
+      const box2 = new THREE.Box3().setFromObject(root);
+      root.position.x = -(box2.min.x + box2.max.x) / 2;
+      root.position.z = -(box2.min.z + box2.max.z) / 2;
+      root.position.y = -box2.min.y;
+
+      visualRoot = root;
+      petGroup.add(root);
+
+      // Анимации
+      const clips = gltf.animations || [];
+      console.log(`[${species}] Анимации в GLB:`, clips.map(c => c.name));
+      buildClipMap(clips);
+
+      if (clips.length > 0) {
+        mixer = new THREE.AnimationMixer(root);
+        playClipByRole("idle", true);
+      }
+
+      modelReady = true;
+      rebuildAccessories();
+      updatePetScale();
+    },
+    undefined,
+    () => {
+      tryLoadCandidate(loader, list, idx + 1, species);
+    }
+  );
+}
+
+function buildClipMap(clips) {
+  clipMap = {};
+  const find = (...keywords) => {
+    for (const kw of keywords) {
+      const c = clips.find(cl => cl.name.toLowerCase().includes(kw));
+      if (c) return c;
+    }
+    return null;
+  };
+  clipMap.idle = find("idle", "survey", "stand");
+  clipMap.eat = find("eat", "lick", "feed");
+  clipMap.run = find("run", "trot");
+  clipMap.walk = find("walk");
+  clipMap.jump = find("jump", "attack", "hop");
+  clipMap.sleep = find("sleep", "sit");
+  clipMap.wash = find("sit", "call", "idle");
+  clipMap.call = find("call", "cry", "idle");
+  clipMap.default = clips[0] || null;
+}
+
+function playClipByRole(role, forceRestart = false) {
+  if (!mixer || !clipMap[role]) {
+    return;
+  }
+  const clip = clipMap[role] || clipMap.default;
+  if (!clip) return;
+  if (!forceRestart && currentClipName === clip.name) return;
+
+  const nextAction = mixer.clipAction(clip);
+  nextAction.reset();
+  nextAction.setLoop(THREE.LoopRepeat, Infinity);
+  nextAction.enabled = true;
+  nextAction.setEffectiveTimeScale(1);
+  nextAction.setEffectiveWeight(1);
+
+  if (currentAction && currentAction !== nextAction) {
+    nextAction.crossFadeFrom(currentAction, 0.25, false);
+  }
+  nextAction.play();
+  currentAction = nextAction;
+  currentClipName = clip.name;
+}
+
+/* Процедурный милый 3D-питомец (если GLB не загрузился) */
+function buildProceduralPet(species) {
+  const isFox = species === "fox";
+  const g = new THREE.Group();
+
+  const bodyColor = isFox ? 0xff9442 : 0xf8c8dc;
+  const bellyColor = isFox ? 0xfff1df : 0xffffff;
+  const earInner = isFox ? 0x3b2a2a : 0xff8fb8;
+
+  const matBody = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.75 });
+  const matBelly = new THREE.MeshStandardMaterial({ color: bellyColor, roughness: 0.8 });
+  const matEar = new THREE.MeshStandardMaterial({ color: earInner, roughness: 0.7 });
+  const matEye = new THREE.MeshStandardMaterial({ color: 0x2b2030, roughness: 0.2 });
+  const matBlush = new THREE.MeshStandardMaterial({ color: 0xff7fa8, roughness: 0.8 });
+
+  // Туловище
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 16), matBody);
+  body.scale.set(0.95, 0.9, 1.1);
+  body.position.y = 0.52;
+  body.castShadow = true;
+  g.add(body);
+
+  // Живот
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 14), matBelly);
+  belly.scale.set(0.85, 0.9, 0.65);
+  belly.position.set(0, 0.46, 0.25);
+  g.add(belly);
+
+  // Голова
+  const headGroup = new THREE.Group();
+  headGroup.name = "procHead";
+  headGroup.position.set(0, 0.96, 0.08);
+  g.add(headGroup);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 20, 16), matBody);
+  head.scale.set(1.05, 0.95, 0.98);
+  head.castShadow = true;
+  headGroup.add(head);
+
+  // Мордочка
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 12), matBelly);
+  snout.scale.set(1.1, 0.8, 0.9);
+  snout.position.set(0, -0.05, 0.27);
+  headGroup.add(snout);
+
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), matEye);
+  nose.position.set(0, -0.02, 0.41);
+  headGroup.add(nose);
+
+  // Глазки
+  [-1, 1].forEach((side) => {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), matEye);
+    eye.position.set(side * 0.13, 0.06, 0.29);
+    headGroup.add(eye);
+
+    const shine = new THREE.Mesh(
+      new THREE.SphereGeometry(0.018, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    shine.position.set(side * 0.115, 0.08, 0.335);
+    headGroup.add(shine);
+
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), matBlush);
+    blush.scale.set(1.2, 0.6, 0.4);
+    blush.position.set(side * 0.22, -0.04, 0.24);
+    headGroup.add(blush);
+  });
+
+  // Ушки
+  [-1, 1].forEach((side) => {
+    const ear = new THREE.Mesh(
+      isFox ? new THREE.ConeGeometry(0.13, 0.3, 4) : new THREE.ConeGeometry(0.12, 0.26, 4),
+      matBody
+    );
+    ear.position.set(side * 0.2, 0.27, 0);
+    ear.rotation.z = -side * 0.25;
+    ear.rotation.y = Math.PI / 4;
+    ear.castShadow = true;
+    headGroup.add(ear);
+
+    const inner = new THREE.Mesh(
+      isFox ? new THREE.ConeGeometry(0.07, 0.18, 4) : new THREE.ConeGeometry(0.065, 0.16, 4),
+      matEar
+    );
+    inner.position.set(side * 0.2, 0.26, 0.035);
+    inner.rotation.z = -side * 0.25;
+    inner.rotation.y = Math.PI / 4;
+    headGroup.add(inner);
+  });
+
+  // Лапки
+  [[-0.2, 0.18], [0.2, 0.18], [-0.22, -0.16], [0.22, -0.16]].forEach(([x, z]) => {
+    const paw = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), matBelly);
+    paw.scale.set(0.9, 0.65, 1.15);
+    paw.position.set(x, 0.1, z);
+    paw.castShadow = true;
+    g.add(paw);
+  });
+
+  // Хвост
+  const tail = new THREE.Mesh(
+    new THREE.ConeGeometry(isFox ? 0.16 : 0.11, isFox ? 0.65 : 0.48, 12),
+    isFox ? matBody : matBody
+  );
+  tail.name = "procTail";
+  tail.position.set(0, 0.56, -0.46);
+  tail.rotation.x = -1.05;
+  tail.castShadow = true;
+  g.add(tail);
+  if (isFox) {
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), matBelly);
+    tip.position.set(0, 0.88, -0.72);
+    g.add(tip);
+  }
+
+  visualRoot = g;
+  petGroup.add(g);
+  fallbackPet = { group: g, head: headGroup, tail, baseY: 0 };
+  modelReady = true;
+  rebuildAccessories();
+  updatePetScale();
+}
+
+/* ============================================================
+   АКСЕССУАРЫ (бантик, шляпка, шарфик)
+   ============================================================ */
+let accessoryGroup = null;
+function rebuildAccessories() {
+  if (!petGroup) return;
+  if (accessoryGroup) {
+    petGroup.remove(accessoryGroup);
+    accessoryGroup = null;
+  }
+  const eq = state?.meta?.equipped || [];
+  if (eq.length === 0) return;
+
+  accessoryGroup = new THREE.Group();
+  petGroup.add(accessoryGroup);
+
+  // Питомец нормализован до высоты ~1.15
+  if (eq.includes("bow")) {
+    const bow = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: 0xff69b4, roughness: 0.4 });
+    const left = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.15, 12), mat);
+    left.rotation.z = Math.PI / 2;
+    left.position.x = -0.09;
+    const right = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.15, 12), mat);
+    right.rotation.z = -Math.PI / 2;
+    right.position.x = 0.09;
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), mat);
+    bow.add(left, right, knot);
+    bow.position.set(0.22, 1.05, 0.12);
+    bow.rotation.z = -0.25;
+    accessoryGroup.add(bow);
+  }
+
+  if (eq.includes("hat")) {
+    const hat = new THREE.Group();
+    const matHat = new THREE.MeshStandardMaterial({ color: 0x9b7ede, roughness: 0.5 });
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 20), matHat);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.24, 20), matHat);
+    top.position.y = 0.13;
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.175, 0.178, 0.05, 20),
+      new THREE.MeshStandardMaterial({ color: 0xffd166 })
+    );
+    band.position.y = 0.06;
+    hat.add(brim, top, band);
+    hat.position.set(0, 1.18, 0);
+    hat.rotation.z = 0.08;
+    accessoryGroup.add(hat);
+  }
+
+  if (eq.includes("scarf")) {
+    const scarf = new THREE.Mesh(
+      new THREE.TorusGeometry(0.25, 0.065, 12, 24),
+      new THREE.MeshStandardMaterial({ color: 0xff5a7a, roughness: 0.8 })
+    );
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.set(0, 0.74, 0.02);
+    accessoryGroup.add(scarf);
+  }
+}
+
+function updatePetScale() {
+  if (!petGroup || !state) return;
+  const s = state.pet.scale || 1.0;
+  petGroup.scale.setScalar(s);
+}
+
+/* ============================================================
+   ЧАСТИЦЫ (сердечки / звёздочки / пузырьки)
+   ============================================================ */
+function spawnParticles(type, count = 8) {
+  if (!scene || !petGroup) return;
+  const colors = {
+    heart: [0xff6fa8, 0xff9ecb],
+    star: [0xffd166, 0xffb020, 0xb388ff],
+    bubble: [0x8fd3ff, 0xffffff]
+  }[type] || [0xff9ecb];
+
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: colors[i % colors.length],
+      transparent: true,
+      opacity: 0.95
+    });
+    const geo = type === "star"
+      ? new THREE.OctahedronGeometry(0.065, 0)
+      : new THREE.SphereGeometry(0.055, 8, 8);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(
+      (Math.random() - 0.5) * 0.5,
+      0.85 + Math.random() * 0.35,
+      (Math.random() - 0.5) * 0.5
+    );
+    scene.add(mesh);
+    particles.push({
+      mesh,
+      vel: new THREE.Vector3(
+        (Math.random() - 0.5) * 0.55,
+        0.8 + Math.random() * 0.7,
+        (Math.random() - 0.5) * 0.55
+      ),
+      life: 1.0
+    });
+  }
+}
+
+/* ============================================================
+   КЛИКИ ПО СЦЕНЕ (питомец и мячик)
+   ============================================================ */
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
+
+function handleSceneClick(clientX, clientY) {
+  if (!renderer || !camera) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNDC, camera);
+
+  // Если активна мини-игра — проверяем мячик
+  if (minigame.active && minigame.ball) {
+    const hits = raycaster.intersectObject(minigame.ball, true);
+    if (hits.length > 0) {
+      minigame.score += 1;
+      document.getElementById("mg-score").textContent = minigame.score;
+      sfx("click");
+      minigame.vel.set(
+        (Math.random() - 0.5) * 3.2,
+        1.8 + Math.random() * 1.4,
+        (Math.random() - 0.5) * 3.2
+      );
+      playClipByRole("jump", true);
+      return;
+    }
+  }
+
+  // Проверяем клик по питомцу
+  if (petGroup && petGroup.children.length > 0) {
+    const hits = raycaster.intersectObject(petGroup, true);
+    if (hits.length > 0) {
+      onPetClicked();
+    }
+  }
+}
+
+let lastPetClick = 0;
+function onPetClicked() {
+  const now = Date.now();
+  if (now - lastPetClick < 1800) return;
+  lastPetClick = now;
+
+  if (state.stats.sleeping) {
+    showSpeech("Ммм... я сплю 😴", 1500);
+    return;
+  }
+  addStat("happiness", 3);
+  addXP(2);
+  spawnParticles("heart", 6);
+  sfx("purr");
+  showSpeech(randomFrom(PERSONAL.idlePhrases));
+  playClipByRole("jump", true);
+  saveState();
+  updateUI();
+}
+
+/* ============================================================
+   ИГРОВАЯ ЛОГИКА
+   ============================================================ */
+function addStat(name, delta) {
+  state.stats[name] = clamp(state.stats[name] + delta);
+}
+
+function addXP(amount) {
+  state.pet.xp += amount;
+  const need = state.pet.level * 100;
+  if (state.pet.xp >= need) {
+    state.pet.xp -= need;
+    state.pet.level += 1;
+    state.pet.scale = Math.min(1.45, (state.pet.scale || 1.0) + 0.05);
+    updatePetScale();
+    spawnParticles("star", 12);
+    sfx("level");
+    showToast(`🎉 Уровень ${state.pet.level}! Питомец подрос!`);
+  }
+}
+
+function addCoins(amount) {
+  state.meta.coins = Math.max(0, state.meta.coins + amount);
+}
+
+function feedPet(itemKey = null) {
+  if (state.stats.sleeping) {
+    showToast("Питомец спит — сначала разбуди 😴");
+    return;
+  }
+  if (itemKey && state.meta.inventory[itemKey] > 0) {
+    state.meta.inventory[itemKey] -= 1;
+    if (itemKey === "fish") { addStat("hunger", 35); addStat("happiness", 6); }
+    if (itemKey === "milk") { addStat("hunger", 20); addStat("happiness", 10); }
+  } else {
+    addStat("hunger", 24);
+    addStat("happiness", 4);
+  }
+  state.stats.sick = false;
+  addXP(5);
+  addCoins(1);
+  sfx("eat");
+  playClipByRole("eat", true);
+  showSpeech("Ням-ням! 🍎", 1500);
+  saveState();
+  updateUI();
+}
+
+function playWithPet() {
+  if (state.stats.sleeping) {
+    showToast("Питомец спит 💤");
+    return;
+  }
+  if (state.stats.energy < 12) {
+    showSpeech("Я слишком устал(а) играть... 😴", 1800);
+    return;
+  }
+  addStat("happiness", 20);
+  addStat("energy", -10);
+  addStat("hunger", -7);
+  addStat("cleanliness", -4);
+  addXP(8);
+  addCoins(2);
+  spawnParticles("heart", 5);
+  sfx("purr");
+  playClipByRole("run", true);
+  showSpeech(randomFrom(["Ура! 🎾", "Ещё раз!", "Лови меня!"]), 1600);
+  saveState();
+  updateUI();
+}
+
+function toggleSleep() {
+  state.stats.sleeping = !state.stats.sleeping;
+  if (state.stats.sleeping) {
+    playClipByRole("sleep", true);
+    showSpeech("Спокойной ночки... 😴", 1800);
+    document.body.style.filter = "";
+  } else {
+    playClipByRole("idle", true);
+    showSpeech("Я проснулся! ☀️", 1500);
+    addXP(2);
+  }
+  saveState();
+  updateUI();
+}
+
+function washPet() {
+  if (state.stats.sleeping) {
+    showToast("Сначала разбуди питомца ☀️");
+    return;
+  }
+  addStat("cleanliness", 35);
+  addStat("happiness", 4);
+  state.stats.sick = false;
+  addXP(4);
+  addCoins(1);
+  spawnParticles("bubble", 10);
+  sfx("splash");
+  playClipByRole("wash", true);
+  showSpeech("Чистенький! 🫧", 1600);
+  saveState();
+  updateUI();
+}
+
+/* ============================================================
+   МИНИ-ИГРА «ПОЙМАЙ МЯЧИК»
+   ============================================================ */
+function startMinigame() {
+  if (minigame.active) return;
+  if (state.stats.sleeping) {
+    showToast("Питомец спит 💤");
+    return;
+  }
+  if (state.stats.energy < 15) {
+    showToast("Мало энергии для игры ⚡");
+    return;
+  }
+
+  minigame.active = true;
+  minigame.score = 0;
+  minigame.timeLeft = 15;
+  document.getElementById("mg-score").textContent = "0";
+  document.getElementById("mg-time").textContent = "15";
+  document.getElementById("minigame-hud").classList.add("active");
+
+  // Мячик
+  const ballMat = new THREE.MeshStandardMaterial({
+    color: 0xffd166,
+    emissive: 0xff9f1c,
+    emissiveIntensity: 0.45,
+    roughness: 0.3
+  });
+  minigame.ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 16), ballMat);
+  minigame.ball.position.set(0, 1.2, 0);
+  minigame.ball.castShadow = true;
+  scene.add(minigame.ball);
+
+  minigame.light = new THREE.PointLight(0xffd166, 0.8, 4);
+  minigame.ball.add(minigame.light);
+
+  minigame.vel.set(1.4, 1.6, 0.9);
+
+  clearInterval(minigame.timerId);
+  minigame.timerId = setInterval(() => {
+    if (!minigame.active) return;
+    minigame.timeLeft -= 1;
+    document.getElementById("mg-time").textContent = Math.max(0, minigame.timeLeft);
+    if (minigame.timeLeft <= 0) {
+      endMinigame();
+    }
+  }, 1000);
+
+  updateUI();
+}
+
+function endMinigame() {
+  if (!minigame.active) return;
+  minigame.active = false;
+  clearInterval(minigame.timerId);
+  document.getElementById("minigame-hud").classList.remove("active");
+
+  if (minigame.ball) {
+    scene.remove(minigame.ball);
+    minigame.ball = null;
+  }
+
+  const sc = minigame.score;
+  addStat("happiness", 15 + Math.min(20, sc * 2));
+  addStat("energy", -12);
+  addStat("hunger", -6);
+  addCoins(sc);
+  addXP(sc * 3 + 5);
+
+  showToast(`🎯 Поймано: ${sc}! +${sc} 🪙`);
+  sfx("level");
+  spawnParticles("star", 8);
+  saveState();
+  updateUI();
+}
+
+/* ============================================================
+   МАГАЗИН
+   ============================================================ */
+const SHOP_ITEMS = [
+  { id: "fish", icon: "🐟", title: "Рыбка", desc: "+35 сытости сразу", price: 8, type: "food" },
+  { id: "milk", icon: "🥛", title: "Молоко", desc: "+20 сытости, +10 настроения", price: 6, type: "food" },
+  { id: "pill", icon: "💊", title: "Витаминка", desc: "Лечит болезнь и +25 энергии", price: 12, type: "heal" },
+  { id: "bow", icon: "🎀", title: "Бантик", desc: "Милый аксессуар на голову", price: 20, type: "acc" },
+  { id: "hat", icon: "👒", title: "Шляпка", desc: "Стильная шляпка для прогулок", price: 25, type: "acc" },
+  { id: "scarf", icon: "🧣", title: "Шарфик", desc: "Тёплый шарфик на шею", price: 20, type: "acc" }
+];
+
+function renderShop() {
+  const list = document.getElementById("shop-list");
+  list.innerHTML = "";
+
+  SHOP_ITEMS.forEach((item) => {
+    const ownedAcc = item.type === "acc" && state.meta.accessories[item.id];
+    const row = document.createElement("div");
+    row.className = "shop-item";
+
+    const info = document.createElement("div");
+    info.className = "shop-info";
+    info.innerHTML = `<div class="shop-title">${item.icon} ${item.title}</div>
+                      <div class="shop-desc">${item.desc}</div>`;
+
+    const btn = document.createElement("button");
+    btn.className = "buy-btn";
+
+    if (item.type === "acc" && ownedAcc) {
+      const equipped = state.meta.equipped.includes(item.id);
+      btn.textContent = equipped ? "Снять" : "Надеть";
+      btn.onclick = () => {
+        toggleAccessory(item.id);
+        renderShop();
+      };
+    } else {
+      btn.textContent = `${item.price} 🪙`;
+      btn.disabled = state.meta.coins < item.price;
+      btn.onclick = () => {
+        if (state.meta.coins < item.price) return;
+        state.meta.coins -= item.price;
+        sfx("click");
+        if (item.type === "food") {
+          state.meta.inventory[item.id] = (state.meta.inventory[item.id] || 0) + 1;
+          showToast(`Куплено: ${item.title} (кормить кнопкой или в инвентаре)`);
+        } else if (item.type === "heal") {
+          state.stats.sick = false;
+          addStat("energy", 25);
+          showToast("Питомец здоров! 💊");
+        } else if (item.type === "acc") {
+          state.meta.accessories[item.id] = true;
+          if (!state.meta.equipped.includes(item.id)) state.meta.equipped.push(item.id);
+          rebuildAccessories();
+          showToast(`Куплено и надето: ${item.title}`);
+        }
+        saveState();
+        updateUI();
+        renderShop();
+      };
+    }
+
+    row.appendChild(info);
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
+}
+
+function toggleAccessory(id) {
+  const eq = state.meta.equipped;
+  const idx = eq.indexOf(id);
+  if (idx >= 0) eq.splice(idx, 1);
+  else eq.push(id);
+  rebuildAccessories();
+  saveState();
+}
+
+/* ============================================================
+   АНИМАЦИОННЫЙ ЦИКЛ
+   ============================================================ */
+let lastAutoAction = 0;
+let lastSecondTick = 0;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const now = Date.now();
+
+  // Анимации GLB
+  if (mixer) mixer.update(dt);
+
+  // Процедурный питомец — живая анимация
+  if (fallbackPet && petGroup) {
+    const t = now * 0.0022;
+    if (state.stats.sleeping) {
+      fallbackPet.group.rotation.z = Math.sin(t * 0.7) * 0.04;
+      fallbackPet.group.position.y = Math.sin(t * 1.2) * 0.02;
+    } else {
+      fallbackPet.group.position.y = Math.abs(Math.sin(t * 2.2)) * 0.045;
+      fallbackPet.head.rotation.z = Math.sin(t * 0.9) * 0.05;
+      fallbackPet.tail.rotation.z = Math.sin(t * 3.1) * 0.35;
+    }
+  }
+
+  // Мини-игра: движение мячика
+  if (minigame.active && minigame.ball) {
+    const b = minigame.ball;
+    b.position.addScaledVector(minigame.vel, dt);
+    b.rotation.x += dt * 4;
+    b.rotation.y += dt * 3;
+
+    if (b.position.x > 2.3) { b.position.x = 2.3; minigame.vel.x *= -1; }
+    if (b.position.x < -2.3) { b.position.x = -2.3; minigame.vel.x *= -1; }
+    if (b.position.z > 2.1) { b.position.z = 2.1; minigame.vel.z *= -1; }
+    if (b.position.z < -2.1) { b.position.z = -2.1; minigame.vel.z *= -1; }
+    if (b.position.y > 2.2) { b.position.y = 2.2; minigame.vel.y *= -1; }
+    if (b.position.y < 0.35) { b.position.y = 0.35; minigame.vel.y = Math.abs(minigame.vel.y) + 0.4; }
+    minigame.vel.y -= dt * 1.4;
+  }
+
+  // Частицы
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.mesh.position.addScaledVector(p.vel, dt);
+    p.life -= dt * 1.25;
+    p.mesh.material.opacity = Math.max(0, p.life);
+    p.mesh.scale.setScalar(0.6 + p.life * 0.6);
+    if (p.life <= 0) {
+      scene.remove(p.mesh);
+      p.mesh.geometry.dispose();
+      p.mesh.material.dispose();
+      particles.splice(i, 1);
+    }
+  }
+
+  // Проекция пузыря реплики
+  updateSpeechPosition();
+
+  // Тик статов раз в секунду
+  if (state && now - lastSecondTick >= 1000) {
+    lastSecondTick = now;
+    applyDecay(state, 1);
+    updateUI();
+  }
+
+  // Автономные действия
+  if (state && !state.stats.sleeping && now - lastAutoAction > 10000 + Math.random() * 5000) {
+    lastAutoAction = now;
+    if (modelReady && state.stats.energy < 25) {
+      playClipByRole("sleep", true);
+      showSpeech(randomFrom(PERSONAL.tiredPhrases));
+    } else if (state.stats.hunger < 25) {
+      playClipByRole("call", true);
+      showSpeech(randomFrom(PERSONAL.hungryPhrases));
+    } else if (state.stats.happiness < 25) {
+      showSpeech(randomFrom(PERSONAL.sadPhrases));
+    } else if (state.stats.cleanliness < 25) {
+      showSpeech(randomFrom(PERSONAL.dirtyPhrases));
+    } else {
+      playClipByRole("idle", true);
+      if (Math.random() < 0.5) showSpeech(randomFrom(PERSONAL.idlePhrases), 1800);
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+function updateSpeechPosition() {
+  const bubble = document.getElementById("speech");
+  if (!bubble.classList.contains("show") || !renderer || !camera || !petGroup) return;
+
+  const rect = renderer.domElement.getBoundingClientRect();
+  const pos = new THREE.Vector3(0, 1.45 * (state?.pet?.scale || 1), 0);
+  petGroup.localToWorld(pos);
+  pos.project(camera);
+
+  const x = rect.left + (pos.x * 0.5 + 0.5) * rect.width;
+  const y = rect.top + (-pos.y * 0.5 + 0.5) * rect.height - 10;
+  bubble.style.left = x + "px";
+  bubble.style.top = y + "px";
+}
+
+/* ============================================================
+   СТАРТ ИГРЫ И СОБЫТИЯ
+   ============================================================ */
+function startGameWithState(newState) {
+  state = newState;
+  applyDecay(state, (Date.now() - state.lastUpdate) / 1000);
+  state.lastUpdate = Date.now();
+
+  document.getElementById("start-screen").classList.add("hidden");
+
+  if (!scene) initScene();
+  loadPetModel(state.pet.species);
+  updatePetScale();
+  updateUI();
+  saveState();
+
+  // Приветствие
+  setTimeout(() => {
+    showSpeech(`Привет, ${state.settings.ownerName}! 💕`, 3200);
+  }, 600);
+}
+
+function initEvents() {
+  // Выбор вида на старте
+  document.querySelectorAll(".species-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      document.querySelectorAll(".species-card").forEach(c => c.classList.remove("selected"));
+      card.classList.add("selected");
+      const sp = card.dataset.species;
+      const input = document.getElementById("input-pet-name");
+      if (sp === "cat" && (input.value === "Лисёнок" || !input.value)) input.value = "Мурзик";
+      if (sp === "fox" && (input.value === "Мурзик" || !input.value)) input.value = "Лисёнок";
+    });
+  });
+
+  document.getElementById("btn-start").addEventListener("click", () => {
+    const species = document.querySelector(".species-card.selected")?.dataset.species || "cat";
+    const petName = document.getElementById("input-pet-name").value.trim() || (species === "fox" ? "Лисёнок" : "Мурзик");
+    const ownerName = document.getElementById("input-owner-name").value.trim() || PERSONAL.defaultOwner;
+
+    let s = loadState();
+    if (s && s.pet) {
+      // Если уже был питомец — сохраняем прогресс и просто обновляем имена/вид при старте
+      s.pet.species = species;
+      s.pet.name = petName;
+      s.settings.ownerName = ownerName;
+    } else {
+      s = defaultState(species, petName, ownerName);
+    }
+    sfx("click");
+    startGameWithState(s);
+  });
+
+  // Кнопки действий
+  document.getElementById("btn-feed").addEventListener("click", () => feedPet());
+  document.getElementById("btn-play").addEventListener("click", () => playWithPet());
+  document.getElementById("btn-sleep").addEventListener("click", () => toggleSleep());
+  document.getElementById("btn-wash").addEventListener("click", () => washPet());
+  document.getElementById("btn-minigame").addEventListener("click", () => startMinigame());
+
+  // Звук
+  document.getElementById("btn-sound").addEventListener("click", () => {
+    state.settings.sound = !state.settings.sound;
+    document.getElementById("btn-sound").textContent = state.settings.sound ? "🔊" : "🔇";
+    saveState();
+  });
+
+  // Магазин
+  document.getElementById("btn-shop").addEventListener("click", () => {
+    renderShop();
+    document.getElementById("modal-shop").classList.add("open");
+  });
+
+  // Письмо
+  document.getElementById("btn-letter").addEventListener("click", () => {
+    const box = document.getElementById("letter-content");
+    box.innerHTML = `<p><b>${PERSONAL.letterTitle}</b></p><p>${PERSONAL.letterText}</p>`;
+    document.getElementById("modal-letter").classList.add("open");
+  });
+
+  // Смена питомца
+  document.getElementById("btn-switch").addEventListener("click", () => {
+    if (!confirm("Открыть экран выбора вида питомца? Прогресс сохранится.")) return;
+    document.getElementById("input-pet-name").value = state.pet.name;
+    document.getElementById("input-owner-name").value = state.settings.ownerName;
+    document.querySelectorAll(".species-card").forEach(c => {
+      c.classList.toggle("selected", c.dataset.species === state.pet.species);
+    });
+    document.getElementById("start-screen").classList.remove("hidden");
+  });
+
+  // Сброс
+  document.getElementById("btn-reset").addEventListener("click", () => {
+    if (!confirm("Точно сбросить питомца и начать заново?")) return;
+    localStorage.removeItem(STORAGE_KEY);
+    location.reload();
+  });
+
+  // Закрытие модалок по фону
+  document.querySelectorAll(".modal-backdrop").forEach((backdrop) => {
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) backdrop.classList.remove("open");
+    });
+  });
+
+  // Автосохранение
+  setInterval(() => { if (state) saveState(); }, 5000);
+  window.addEventListener("beforeunload", () => { if (state) saveState(); });
+}
+
+/* ============================================================
+   ЗАПУСК
+   ============================================================ */
+window.addEventListener("DOMContentLoaded", () => {
+  initEvents();
+
+  // Если состояние уже есть в localStorage — можно сразу предложить продолжить
+  const saved = loadState();
+  if (saved && saved.pet) {
+    document.getElementById("input-pet-name").value = saved.pet.name || "Мурзик";
+    document.getElementById("input-owner-name").value = saved.settings?.ownerName || PERSONAL.defaultOwner;
+    document.querySelectorAll(".species-card").forEach(c => {
+      c.classList.toggle("selected", c.dataset.species === (saved.pet.species || "cat"));
+    });
+    document.getElementById("btn-start").textContent = "Продолжить заботу 💕";
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,196 @@
+/* styles.css — стили 3D-тамагочи.
+   Базовые раскладка + компоненты (экран выбора, стадия, HUD, пузырь, тост).
+   Токены --dsw-alias-* задействованы с нейтральными фолбэками. */
+
+html, body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: #12151a;
+}
+
+#app {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--dsw-alias-label-primary, #e8eaed);
+  background: var(--dsw-alias-bg-base, #12151a);
+}
+
+/* --- Каркас игры --- */
+.tama-root {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+/* Стадия занимает всё свободное место; HUD — отдельная колонка, не оверлей. */
+.tama-stage {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.tama-stage canvas { display: block; }
+
+.tama-hud {
+  flex: 0 0 264px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  background: var(--dsw-alias-bg-layer-1, rgba(24, 28, 34, 0.94));
+  border-left: 1px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.08));
+}
+
+.tama-header { display: flex; flex-direction: column; gap: 6px; }
+.tama-name { font-size: 18px; font-weight: 650; letter-spacing: 0.1px; }
+.tama-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tama-sub { font-size: 13px; color: var(--dsw-alias-label-secondary, #9aa0a6); }
+.tama-coins { font-size: 13px; font-weight: 700; color: #ffd76a; }
+
+/* Опыт */
+.tama-xp { display: flex; flex-direction: column; gap: 4px; }
+.tama-xp-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--dsw-alias-label-secondary, #9aa0a6); }
+.tama-xp-track { height: 5px; border-radius: 4px; overflow: hidden; background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.07)); }
+.tama-xp-fill { height: 100%; width: 0; border-radius: 4px; background: #c58af9; transition: width 0.25s ease; }
+
+/* Шкалы */
+.tama-stats { display: flex; flex-direction: column; gap: 10px; }
+.tama-stat { display: flex; flex-direction: column; gap: 4px; }
+.tama-stat-head { display: flex; justify-content: space-between; font-size: 12.5px; }
+.tama-stat-label { color: var(--dsw-alias-label-secondary, #c2c7cd); }
+.tama-stat-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tama-stat-track { height: 8px; border-radius: 6px; overflow: hidden; background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.06)); }
+.tama-stat-fill { height: 100%; width: 0; border-radius: 6px; transition: width 0.25s ease; }
+
+/* Кнопки действий */
+.tama-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+.tama-btn {
+  padding: 9px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, #f2f4f7);
+  background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.07));
+  border: 1px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.1));
+  transition: opacity 0.12s ease, background 0.12s ease;
+}
+.tama-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.12)); }
+.tama-btn:disabled { opacity: 0.45; cursor: default; }
+
+/* Пузырь-реплика над головой: позиция задаётся через camera.project. */
+.tama-bubble {
+  position: absolute;
+  transform: translate(-50%, -115%);
+  pointer-events: none;
+  z-index: 5;
+  padding: 6px 12px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(30, 34, 40, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+}
+
+/* Тост: короткое уведомление поверх сцены на мгновение. */
+.tama-toast {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translate(-50%, -12px);
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+  z-index: 10;
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(135deg, #6ec36a, #4cae4c);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+}
+.tama-toast.is-visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* --- Экран выбора питомца --- */
+.tama-select {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  overflow: auto;
+  background: radial-gradient(120% 120% at 50% 0%, rgba(130, 180, 110, 0.16), transparent 60%);
+}
+.tama-select-inner {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 14px;
+  box-sizing: border-box;
+  background: var(--dsw-alias-bg-layer-1, rgba(24, 28, 34, 0.96));
+  border: 1px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.09));
+}
+.tama-select-title { margin: 0; font-size: 20px; font-weight: 700; text-align: center; }
+.tama-cards { display: flex; gap: 12px; }
+.tama-card {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, #f2f4f7);
+  background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.05));
+  border: 2px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.1));
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+.tama-card .tama-emoji { font-size: 44px; line-height: 1; }
+.tama-card.is-selected {
+  border-color: var(--dsw-alias-brand-primary, #4c9ee0);
+  background: var(--dsw-alias-bg-layer-2, rgba(76, 158, 224, 0.16));
+}
+
+/* Поля ввода на экране выбора. */
+.tama-input {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--dsw-alias-label-primary, #f2f4f7);
+  background: var(--dsw-alias-bg-layer-2, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--dsw-alias-border-l1, rgba(255, 255, 255, 0.12));
+  outline: none;
+}
+.tama-input:focus { border-color: var(--dsw-alias-brand-primary, #4c9ee0); }
+
+.tama-confirm {
+  padding: 11px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--dsw-alias-brand-primary, #4c9ee0);
+  border: 0;
+}
+.tama-confirm:hover { filter: brightness(1.06); }
