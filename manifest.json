@@ -1,0 +1,12 @@
+{
+  "id": "./",
+  "name": "Домик рядом · 3D-тамагочи",
+  "short_name": "Домик рядом",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f4eb",
+  "theme_color": "#f8f4eb",
+  "icons": [{ "src": "./assets/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

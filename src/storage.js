@@ -1,122 +1,83 @@
-/**
- * storage.js — сохранение и загрузка состояния тамагочи из localStorage.
- *
- * Ключ хранения: `tamagotchi-v2`. Модуль не зависит от браузерных глобалок
- * напрямую: используется `globalThis.localStorage`, поэтому код остаётся
- * безопасным и в тестовом/SSR-окружении (вернёт null/undefined).
- */
+import { PERSONALITIES } from './personality.js'
+import { levelScale, xpTarget } from './progression.js'
+import { ITEMS } from './shop.js'
+import { SPECIES, STAT_KEYS, applyDecay, clamp, createState } from './state.js'
 
-import { STAT_KEYS, clamp, applyDecay } from './state.js'
-
-/** Ключ localStorage, под которым хранится состояние. */
 export const KEY = 'tamagotchi-v2'
 
-/** Допустимые виды питомцев (значения species). */
-const SPECIES = new Set(['cat', 'fox'])
+const food = ITEMS.filter(item => item.type === 'food')
+const accessory = ITEMS.filter(item => item.type === 'accessory')
+const owns = (array, id) => Array.isArray(array) && array.includes(id)
+const timestamp = (value, fallback) => Number.isFinite(value) && value >= 0 ? value : fallback
 
-/**
- * Доступ к localStorage с защитой от исключений (приватный режим, запрет).
- * @returns {Storage|undefined}
- */
-function storage() {
-  try {
-    return globalThis.localStorage || undefined
-  } catch {
-    return undefined
-  }
+function amount(value, fallback = 0) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, value)) : fallback
 }
 
-/**
- * Проверяет и нормализует сырое (распарсенное) состояние.
- * Возвращает валидный объект или `null`, если данные повреждены настолько,
- * что их нельзя использовать (например, это вообще не объект).
- *
- * Отсутствующие поля заполняются безопасными значениями по умолчанию,
- * числовые поля приводятся к диапазонам и числовому типу.
- *
- * @param {unknown} raw Данные из JSON.parse.
- * @returns {object|null} Нормализованное состояние или null.
- */
-function normalize(raw) {
-  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null
+function normalize(raw, now) {
+  if (!raw?.pet || typeof raw.pet !== 'object' || Array.isArray(raw.pet)) return null
+  if (raw.version != null && raw.version !== 2) return null
 
-  const pet = raw.pet && typeof raw.pet === 'object' ? raw.pet : {}
-  const stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {}
-  const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {}
+  const { pet, stats = {}, meta = {}, progress = {}, settings = {} } = raw
+  const species = Object.hasOwn(SPECIES, pet.species) ? pet.species : 'cat'
+  const name = typeof pet.name === 'string' ? pet.name : ''
+  const ownerName = settings?.ownerName ?? meta?.owner
+  const lastUpdate = Math.min(now, timestamp(raw.lastUpdate, now))
+  const state = createState(species, name, typeof ownerName === 'string' ? ownerName : '', lastUpdate)
 
-  const species = SPECIES.has(pet.species) ? pet.species : 'cat'
+  state.pet.personality = Object.hasOwn(PERSONALITIES, pet.personality) ? pet.personality : state.pet.personality
+  state.pet.level = Math.max(1, Math.floor(amount(pet.level, 1)))
+  state.pet.xp = Math.min(amount(pet.xp), xpTarget(state.pet.level) - 1)
+  state.pet.scale = levelScale(state.pet.level)
 
-  const normalizedStats = {}
   for (const key of STAT_KEYS) {
-    const value = Number(stats[key])
-    normalizedStats[key] = Number.isFinite(value) ? clamp(value) : 0
+    if (Number.isFinite(stats?.[key])) state.stats[key] = clamp(stats[key])
+  }
+  state.stats.sick = stats?.sick === true
+  state.stats.dirtySeconds = amount(stats?.dirtySeconds)
+  state.stats.sleeping = (stats?.sleeping ?? raw.sleeping) === true
+
+  state.meta.coins = Math.floor(amount(meta?.coins))
+  for (const { id } of food) {
+    const quantity = Math.floor(amount(meta?.inventory?.[id]))
+    if (quantity > 0) state.meta.inventory[id] = quantity
+  }
+  for (const { id } of accessory) {
+    if (!owns(meta?.accessories, id)) continue
+    state.meta.accessories.push(id)
+    if (owns(meta?.equipped, id)) state.meta.equipped.push(id)
   }
 
-  return {
-    pet: {
-      species,
-      name: typeof pet.name === 'string' ? pet.name : '',
-      level: Math.max(1, Math.floor(Number(pet.level) || 1)),
-      xp: Math.max(0, Number(pet.xp) || 0),
-      scale: Number.isFinite(Number(pet.scale)) && Number(pet.scale) > 0 ? Number(pet.scale) : 1,
-    },
-    stats: normalizedStats,
-    meta: {
-      coins: Math.max(0, Number(meta.coins) || 0),
-      owner: typeof meta.owner === 'string' ? meta.owner : '',
-    },
-    lastUpdate: Number.isFinite(Number(raw.lastUpdate)) ? Number(raw.lastUpdate) : Date.now(),
+  state.progress.firstStart = Math.min(lastUpdate, timestamp(progress?.firstStart, lastUpdate))
+  if (Array.isArray(progress?.achievements)) {
+    state.progress.achievements = [...new Set(progress.achievements.filter(value => typeof value === 'string'))]
+  }
+  if (typeof settings?.sound === 'boolean') state.settings.sound = settings.sound
+  if (typeof settings?.theme === 'string' && settings.theme) state.settings.theme = settings.theme
+  return state
+}
+
+export function loadState(now = Date.now()) {
+  try {
+    const raw = globalThis.localStorage?.getItem(KEY)
+    if (!raw) return null
+    const state = normalize(JSON.parse(raw), now)
+    if (!state) return null
+    applyDecay(state, (now - state.lastUpdate) / 1000)
+    state.lastUpdate = now
+    return state
+  } catch {
+    return null
   }
 }
 
-/**
- * Сохраняет состояние в localStorage.
- *
- * @param {object} state Состояние для сохранения.
- * @returns {boolean} true, если сохранение удалось; false — если хранилище недоступно.
- */
-export function save(state) {
-  const store = storage()
-  if (!store) return false
+export function saveState(state) {
   try {
+    const store = globalThis.localStorage
+    if (!store) return false
     store.setItem(KEY, JSON.stringify(state))
     return true
   } catch {
     return false
-  }
-}
-
-/**
- * Загружает состояние из localStorage.
- *
- * @param {{ catchUp?: boolean, now?: number }} [options]
- *   - `catchUp` — применить офлайн-догон (applyDecay) по прошедшему времени.
- *   - `now`    — таймстамп «сейчас» (мс), по умолчанию Date.now().
- * @returns {object|null}
- *   Сохранённое состояние (после нормализации и, если запрошено, догона),
- *   либо `null`, когда запись отсутствует или не читается.
- *
- * Догон ограничен семью сутками внутри `applyDecay`; при `catchUp: true`
- * lastUpdate в возвращённом состоянии сдвигается к `now`.
- */
-export function load(options = {}) {
-  const { catchUp = false, now = Date.now() } = options
-  const store = storage()
-  if (!store) return null
-  try {
-    const raw = store.getItem(KEY)
-    if (!raw) return null
-
-    const state = normalize(JSON.parse(raw))
-    if (!state) return null
-
-    if (catchUp) {
-      const elapsedSeconds = Math.max(0, now - state.lastUpdate) / 1000
-      return applyDecay(state, elapsedSeconds)
-    }
-
-    return state
-  } catch {
-    return null
   }
 }
