@@ -1,4 +1,4 @@
-const CACHE = 'tamagotchi-shell-v4'
+const CACHE = 'tamagotchi-shell-v5'
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.170.0/'
 const modules = [
   'main', 'state', 'storage', 'scene', 'pet', 'modelLoader', 'actions', 'personality',
@@ -17,7 +17,14 @@ const external = [
 ].map(path => CDN + path)
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...local, ...external])))
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE)
+    const requests = [...local, ...external].map(path =>
+      new Request(new URL(path, self.registration.scope), { cache: 'reload' }),
+    )
+    await cache.addAll(requests)
+    await self.skipWaiting()
+  })())
 })
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
